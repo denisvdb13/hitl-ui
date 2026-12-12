@@ -51,9 +51,9 @@ kbd {
   padding: 8px 12px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
-.brand { white-space: nowrap; color: var(--muted); }
+.brand { white-space: nowrap; color: var(--muted); flex-shrink: 0; }
 .brand strong { color: var(--text); }
 .queue-pos {
   padding: 3px 8px;
@@ -63,8 +63,16 @@ kbd {
   font-weight: 600;
   font-size: 12px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
-.doc-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 1 360px;
+  min-width: 0;
+}
 .doc-badges { display: flex; gap: 6px; }
 .badge {
   font-size: 11px;
@@ -75,7 +83,7 @@ kbd {
   color: var(--c-auto);
 }
 .badge.escalated { border-color: var(--c-check); background: var(--c-check-bg); color: var(--c-check); }
-.top-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.top-actions { display: flex; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
 .tbtn {
   padding: 5px 9px;
   border: 1px solid var(--border);
@@ -103,6 +111,7 @@ kbd {
   cursor: pointer;
   font-size: 12.5px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .primary:hover { filter: brightness(1.08); }
 .next-chip {
@@ -113,6 +122,10 @@ kbd {
   border-radius: 6px;
   padding: 4px 9px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 230px;
+  flex-shrink: 0;
 }
 .next-chip.ready { border-style: solid; border-color: var(--c-ok); color: var(--c-ok); background: var(--c-ok-bg); }
 
