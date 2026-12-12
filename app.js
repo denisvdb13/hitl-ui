@@ -637,15 +637,15 @@ function onKey(e) {
     return;
   }
   switch (e.key.toLowerCase()) {
-    case 'e': startEdit(); break;
-    case 'x': rejectCurrent(); break;
-    case 'z': toggleZoom(); break;
-    case 'c': switchTab(state.tab === 'fields' ? 'context' : 'fields'); break;
-    case 'v': toggleAutoSection(); break;
-    case 'a': validateAll(); break;
-    case 's': escalateDoc(); break;
+    case 'e': e.preventDefault(); startEdit(); break;
+    case 'x': e.preventDefault(); rejectCurrent(); break;
+    case 'z': e.preventDefault(); toggleZoom(); break;
+    case 'c': e.preventDefault(); switchTab(state.tab === 'fields' ? 'context' : 'fields'); break;
+    case 'v': e.preventDefault(); toggleAutoSection(); break;
+    case 'a': e.preventDefault(); validateAll(); break;
+    case 's': e.preventDefault(); escalateDoc(); break;
     case '/': e.preventDefault(); $('#search-input').focus(); break;
-    case '?': toggleHelp(); break;
+    case '?': e.preventDefault(); toggleHelp(); break;
   }
 }
 
