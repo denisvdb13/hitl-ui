@@ -24,7 +24,9 @@ function loadConfig() {
   return { types: defaultTypes() };
 }
 function saveConfig() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify(configState)); } catch (e) { /* noop */ }
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify(configState, (k, v) => k === 'sample' ? undefined : v));
+  } catch (e) { /* stockage indisponible : session volatile */ }
 }
 
 function defaultTypes() {
@@ -309,6 +311,8 @@ function renderConfig() {
       <input id="type-name" class="type-name-input" value="${escapeAttr(t.name)}" aria-label="Nom du type">
       <textarea id="type-desc" placeholder="Description du cas d'usage">${escapeHtml(t.description || '')}</textarea>
     </div>
+    ${sampleSectionHTML(t)}
+    <input id="sample-input" type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.webp">
 
     <h4><span class="sec-ic ic-auto">✓</span> Champs du schéma — extraits lors du traitement <span class="sec-count">${acc.length}</span></h4>
     <div class="schema-list">${acc.length ? acc.map(f => `
@@ -354,6 +358,63 @@ function renderConfig() {
   </div>`;
 }
 
+function sampleSectionHTML(t) {
+  if (!t.sample) {
+    return `
+    <div class="sample-empty">
+      <span class="dz-ic small">📄</span>
+      <div>
+        <strong>Échantillon du type</strong> — chargez un document d'exemple pour l'afficher ici,
+        ancrer les suggestions de champs et <strong>capturer manuellement</strong> des informations
+        en dessinant leur zone.
+      </div>
+      <button class="tbtn" id="btn-load-sample">📄 Charger un échantillon…</button>
+    </div>`;
+  }
+  if (t.sample.kind !== 'image') {
+    return `
+    <div class="sample-zone">
+      <div class="sample-toolbar">
+        <strong>📄 Échantillon : ${escapeHtml(t.sample.name)}</strong>
+        <button class="tbtn" id="btn-analyze-sample">⚙ Suggérer les champs à partir de l'échantillon</button>
+        <button class="tbtn" id="btn-replace-sample">🔄 Remplacer</button>
+      </div>
+      <embed class="sample-embed" src="${t.sample.url}" type="application/pdf">
+      <p class="muted note">Aperçu PDF en lecture seule — la capture de zone par glisser n'est disponible
+      que pour les images (PNG/JPG/WebP). Les suggestions de champs restent accessibles ci-dessous.</p>
+    </div>`;
+  }
+  const boxes = t.fields.filter(f => f.bbox && f.status !== 'rejected').map(f => `
+    <div class="sample-box" style="left:${f.bbox[0]}%;top:${f.bbox[1]}%;width:${f.bbox[2]}%;height:${f.bbox[3]}%"
+         title="${escapeAttr(f.label)} (source : ${f.source === 'manual' ? 'capture manuelle' : 'modèle'})">
+      <span class="sb-tag">${f.source === 'manual' ? '✎' : '✓'} ${escapeHtml(f.label)}</span>
+    </div>`).join('');
+  return `
+  <div class="sample-zone">
+    <div class="sample-toolbar">
+      <strong>📄 Échantillon : ${escapeHtml(t.sample.name)}</strong>
+      <button class="tbtn" id="btn-analyze-sample">⚙ Suggérer les champs à partir de l'échantillon</button>
+      <button class="tbtn" id="btn-replace-sample">🔄 Remplacer</button>
+    </div>
+    <div class="sample-preview" id="sample-preview" aria-label="Échantillon — glissez pour capturer une zone">
+      <img id="sample-img" src="${t.sample.url}" alt="Document d'exemple">
+      <div class="sample-boxes">${boxes}</div>
+      <div class="draw-rect" id="draw-rect" hidden></div>
+    </div>
+    <p class="muted note">🖱 Glissez sur l'image pour capturer une nouvelle information : une zone se dessine,
+    nommez le champ et il rejoint le schéma. Les zones déjà capturées sont encadrées.</p>
+    <div id="rect-capture" class="rect-capture" hidden>
+      <strong>＋ Nouvelle information capturée</strong>
+      <input id="rect-label" placeholder="Libellé (ex. N° de contrat)" aria-label="Libellé du champ capturé">
+      <select id="rect-type" aria-label="Type du champ capturé">${
+        FIELD_TYPES.map(ft => `<option${ft === 'texte' ? ' selected' : ''}>${ft}</option>`).join('')
+      }</select>
+      <button class="tbtn ok" id="btn-rect-add">＋ Ajouter au schéma</button>
+      <button class="tbtn" id="btn-rect-cancel">Annuler</button>
+    </div>
+  </div>`;
+}
+
 function fieldAction(fid, act) {
   const t = configState.types.find(x => x.id === state.configSel);
   if (!t) return;
@@ -364,6 +425,88 @@ function fieldAction(fid, act) {
   else if (act === 'restore') { f.status = 'accepted'; toast(`↺ « ${f.label} » rétabli dans le schéma`); }
   saveConfig();
   renderConfig();
+}
+
+/* ---------- échantillon : chargement + capture de zones ---------- */
+let drawing = null;
+let pendingRect = null;
+
+function loadSample(t, file) {
+  const isImage = /\.(png|jpe?g|webp)$/i.test(file.name);
+  t.sample = {
+    name: file.name,
+    kind: isImage ? 'image' : 'pdf',
+    url: URL.createObjectURL(file)
+  };
+  saveConfig();
+  renderConfig();
+  toast(isImage
+    ? '📄 Échantillon chargé — glissez sur l\'image pour capturer des informations'
+    : '📄 Échantillon PDF chargé — suggestions disponibles (capture de zone : images uniquement)');
+}
+
+function editorPointerDown(e) {
+  if (e.button !== 0) return;
+  const prev = e.target.closest('#sample-preview');
+  const img = prev && prev.querySelector('#sample-img');
+  if (!img) return;
+  const r = img.getBoundingClientRect();
+  drawing = {
+    x0: Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100)),
+    y0: Math.min(100, Math.max(0, ((e.clientY - r.top) / r.height) * 100)),
+    rect: $('#draw-rect')
+  };
+  drawing.rect.hidden = false;
+  drawing.rect.style.left = drawing.x0 + '%';
+  drawing.rect.style.top = drawing.y0 + '%';
+  drawing.rect.style.width = '0%';
+  drawing.rect.style.height = '0%';
+  e.preventDefault();
+}
+
+function editorPointerMove(e) {
+  if (!drawing) return;
+  const r = drawing.rect.parentElement.querySelector('#sample-img').getBoundingClientRect();
+  const x1 = Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100));
+  const y1 = Math.min(100, Math.max(0, ((e.clientY - r.top) / r.height) * 100));
+  drawing.rect.style.left = Math.min(drawing.x0, x1) + '%';
+  drawing.rect.style.top = Math.min(drawing.y0, y1) + '%';
+  drawing.rect.style.width = Math.abs(x1 - drawing.x0) + '%';
+  drawing.rect.style.height = Math.abs(y1 - drawing.y0) + '%';
+}
+
+function editorPointerUp() {
+  if (!drawing) return;
+  const rect = drawing.rect;
+  const x = parseFloat(rect.style.left), y = parseFloat(rect.style.top);
+  const w = parseFloat(rect.style.width), h = parseFloat(rect.style.height);
+  drawing = null;
+  if (w < 2 || h < 2) { rect.hidden = true; return; }
+  pendingRect = [x, y, w, h];
+  const cap = $('#rect-capture');
+  if (cap) {
+    cap.hidden = false;
+    cap.scrollIntoView({ block: 'nearest' });
+    $('#rect-label').focus();
+  }
+}
+
+function addCapturedField() {
+  const t = configState.types.find(x => x.id === state.configSel);
+  const label = $('#rect-label') ? $('#rect-label').value.trim() : '';
+  if (!t || !pendingRect || !label) { toast('Saisissez un libellé pour la zone capturée'); return; }
+  const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'champ';
+  let id = base, k = 2;
+  while (t.fields.some(f => f.id === id)) id = base + '_' + k++;
+  t.fields.push({
+    id, label, type: $('#rect-type').value,
+    status: 'accepted', source: 'manual',
+    bbox: pendingRect.map(v => Math.round(v * 10) / 10)
+  });
+  pendingRect = null;
+  saveConfig();
+  renderConfig();
+  toast(`✎ « ${label} » capturé sur l'échantillon et ajouté au schéma`);
 }
 
 /* ---------- événements ---------- */
@@ -392,6 +535,24 @@ function wireConfigEvents() {
   $('#type-editor').addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]');
     if (act) { fieldAction(act.closest('.schema-row').dataset.fid, act.dataset.act); return; }
+    if (e.target.closest('#btn-load-sample') || e.target.closest('#btn-replace-sample')) {
+      $('#sample-input').click();
+      return;
+    }
+    if (e.target.closest('#btn-analyze-sample')) {
+      const t = configState.types.find(x => x.id === state.configSel);
+      if (t) { proposeFields(t); renderConfig(); }
+      return;
+    }
+    if (e.target.closest('#btn-rect-add')) { addCapturedField(); return; }
+    if (e.target.closest('#btn-rect-cancel')) {
+      pendingRect = null;
+      const cap = $('#rect-capture');
+      if (cap) cap.hidden = true;
+      const dr = $('#draw-rect');
+      if (dr) dr.hidden = true;
+      return;
+    }
     if (e.target.closest('#btn-repropose')) {
       const t = configState.types.find(x => x.id === state.configSel);
       if (t) { proposeFields(t); renderConfig(); }
@@ -411,9 +572,18 @@ function wireConfigEvents() {
     }
   });
 
+  $('#type-editor').addEventListener('pointerdown', editorPointerDown);
+  document.addEventListener('pointermove', editorPointerMove);
+  document.addEventListener('pointerup', editorPointerUp);
+
   $('#type-editor').addEventListener('change', (e) => {
     const t = configState.types.find(x => x.id === state.configSel);
     if (!t) return;
+    if (e.target.id === 'sample-input' && e.target.files[0]) {
+      loadSample(t, e.target.files[0]);
+      e.target.value = '';
+      return;
+    }
     const row = e.target.closest('.schema-row');
     if (row && e.target.matches('[data-edit="type"]')) {
       const f = t.fields.find(x => x.id === row.dataset.fid);

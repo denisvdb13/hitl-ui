@@ -21,13 +21,15 @@ outil d'étiquetage check/edit/approve).
 ## Configuration des types de documents
 
 - Un **type = un cas d'usage** (Facture fournisseur, Déclaration de sinistre, …), créé librement.
-- **Suggestions automatiques** : le modèle propose les champs à extraire
-  (simulation : pool de candidats adapté au nom du type). L'analyste
-  **accepte ou refuse chaque proposition**, peut **ajouter des champs non détectés**
-  (libellé + type : texte, date, montant, nombre, code), éditer les libellés,
-  retirer ou rétablir un champ, et relancer l'analyse (« Re-analyser l'échantillon »).
-- Le schéma accepté est **persisté en localStorage** et sert de contrat d'extraction.
-- Seuls les champs **acceptés** sont extraits lors du traitement.
+- **Échantillon** : chaque type peut recevoir un document d'exemple (PDF affiché en aperçu,
+  image affichée avec zones interactives) :
+  - **⚙ Suggérer les champs à partir de l'échantillon** : le modèle propose les informations
+    à récupérer (simulation), l'analyste accepte/refuse chaque proposition ;
+  - **Capture manuelle de zones** (images) : glissez un rectangle sur l'échantillon, nommez
+    l'information (libellé + type) — le champ rejoint le schéma avec sa position mémorisée ;
+    les zones déjà capturées restent affichées sur le document.
+- **Ajout libre** de champs non détectés, édition des libellés, retrait/rétablissement,
+  re-analyse. Schéma **persisté en localStorage** ; seuls les champs acceptés sont extraits.
 
 ## Ingestion des documents (testing)
 
