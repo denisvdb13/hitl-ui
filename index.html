@@ -8,6 +8,15 @@
 </head>
 <body>
 
+<nav id="app-nav">
+  <button class="anav active" data-view="process">▦ Traitement</button>
+  <button class="anav" data-view="ingestion">📥 Ingestion</button>
+  <button class="anav" data-view="config">⚙ Configuration</button>
+  <span class="nav-info">Prototype · extraction simulée — branchement API prévu</span>
+</nav>
+
+<div id="view-process">
+
 <header id="topbar">
   <div class="brand" title="Interface de validation humaine (Human-in-the-Loop)">▦ <strong>HITL</strong> · Validation OCR</div>
   <div id="queue-pos" class="queue-pos">Dossier 1/2</div>
@@ -81,6 +90,60 @@
   </section>
 </main>
 
+</div>
+
+<section id="view-ingestion" hidden>
+  <div class="page-pad">
+    <div class="card">
+      <h3>📥 Dépôt de documents pour test</h3>
+      <p class="muted">Choisissez le cas d'usage, puis déposez des fichiers — un fichier ou un répertoire entier.
+         L'extraction est <strong>simulée</strong> (le schéma du cas d'usage est appliqué avec des valeurs d'exemple) ;
+         le document rejoint ensuite la file de <strong>Traitement</strong>.</p>
+      <div class="ingest-row">
+        <label class="ingest-label">Cas d'usage
+          <select id="ingest-type"></select>
+        </label>
+        <label class="check-line"><input type="checkbox" id="auto-extract" checked>
+          Extraction (simulation) dès le dépôt</label>
+      </div>
+      <div id="dropzone" tabindex="0" role="button" aria-label="Zone de dépôt de documents">
+        <div class="dz-ic">⬇</div>
+        <div>Glissez-déposez des fichiers ici</div>
+        <div class="dz-btns">
+          <button id="btn-browse" class="tbtn">📄 Parcourir…</button>
+          <button id="btn-folder" class="tbtn">📁 Choisir un répertoire…</button>
+        </div>
+        <input id="file-input" type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.webp">
+        <input id="folder-input" type="file" webkitdirectory multiple hidden>
+      </div>
+      <div id="intake-list"></div>
+    </div>
+    <div class="card info">
+      <h3>🔁 Vers l'automatique (proposition)</h3>
+      <ul class="info-list">
+        <li><strong>Dossier surveillé</strong> : un répertoire par cas d'usage (ex. <code>/inbox/factures</code>,
+            <code>/inbox/sinistres</code>) — un service scanne le dépôt, lance OCR + extraction et alimente la file.
+            C'est l'équivalent serveur du dépôt manuel ci-dessus.</li>
+        <li><strong>API / e-mail</strong> : les documents arrivent par intégration (mail non automatisable
+            routé vers le cas d'usage par des règles, puis webhook).</li>
+        <li><strong>Routage automatique</strong> : classification du modèle pour orienter le document vers
+            le bon cas d'usage, avec bascule en validation humaine si le type est incertain —
+            exactement le flux Paperbox/UiPath.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="view-config" hidden>
+  <div class="admin-layout">
+    <aside id="type-list-pane">
+      <button id="btn-new-type" class="primary full-w">＋ Nouveau type de document</button>
+      <ul id="type-list" aria-label="Types de documents"></ul>
+    </aside>
+    <div id="type-editor"></div>
+  </div>
+</section>
+
 <div id="modal-backdrop" hidden>
   <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <h3 id="modal-title">—</h3>
@@ -119,5 +182,6 @@
 
 <script src="data.js"></script>
 <script src="app.js"></script>
+<script src="config.js"></script>
 </body>
 </html>

@@ -10,6 +10,38 @@ confiance, bounding boxes colorées par statut, classification station avec
 scission de pages) et **Paperbox HITL** (routage par seuil de confiance,
 outil d'étiquetage check/edit/approve).
 
+## Écrans (navigation en haut)
+
+| Écran | Rôle |
+|---|---|
+| **▦ Traitement** | Validation/correction HITL : document + champs par risque, clavier d'abord |
+| **📥 Ingestion** | Dépôt manuel de documents par cas d'usage (testing), extraction simulée, routage vers la file de Traitement |
+| **⚙ Configuration** | Types de documents : schéma de champs proposé par le modèle puis validé par l'analyste |
+
+## Configuration des types de documents
+
+- Un **type = un cas d'usage** (Facture fournisseur, Déclaration de sinistre, …), créé librement.
+- **Suggestions automatiques** : le modèle propose les champs à extraire
+  (simulation : pool de candidats adapté au nom du type). L'analyste
+  **accepte ou refuse chaque proposition**, peut **ajouter des champs non détectés**
+  (libellé + type : texte, date, montant, nombre, code), éditer les libellés,
+  retirer ou rétablir un champ, et relancer l'analyse (« Re-analyser l'échantillon »).
+- Le schéma accepté est **persisté en localStorage** et sert de contrat d'extraction.
+- Seuls les champs **acceptés** sont extraits lors du traitement.
+
+## Ingestion des documents (testing)
+
+- Sélection du cas d'usage, puis **glisser-déposer de fichiers** (PDF, PNG, JPG, WebP)
+  ou d'un **répertoire entier** — l'équivalent manuel du futur dossier surveillé.
+- Option « extraction dès le dépôt » (activée par défaut) : le document est extrait
+  (simulation appliquant le schéma du type avec des valeurs d'exemple), puis rejoint
+  la file de Traitement ; bouton **▶ Traiter** pour l'ouvrir directement.
+- Le fichier déposé reste accessible (👁 Aperçu dans l'onglet Contexte du dossier).
+- **Vers l'automatique** : dossier surveillé par cas d'usage (ex. `/inbox/factures`),
+  API, e-mail avec routage par classification — l'ingestion manuelle est le point
+  de chute de test de ces flux futurs. Le branchement API se fait dans
+  `config.js` (`simulateExtraction`) et `data.js`.
+
 ## Disposition (un seul écran)
 
 - **Gauche** : visionneuse document (pages simulées, OCR texte réel cliquable,

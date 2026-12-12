@@ -86,6 +86,7 @@ function renderHeader() {
   titleEl.title = fullTitle;
   const badges = [];
   if (d.escalated) badges.push('<span class="badge escalated">⇪ escaladé</span>');
+  if (d.simulated) badges.push('<span class="badge" title="Extraction simulée — branchement API à venir">⚙ simulation</span>');
   if (d.docStatus) badges.push(`<span class="badge">${d.docStatus}</span>`);
   $('#doc-badges').innerHTML = badges.join('');
   updateNextChip();
@@ -309,6 +310,9 @@ function renderContext() {
       ${c.history.map(item).join('')}</div>
     <div class="ctx-card ctx-wide"><h4>💬 Commentaires précédents</h4>
       ${c.comments.map(item).join('')}</div>
+    ${d.sourceFile ? `<div class="ctx-card ctx-wide"><h4>📎 Fichier source</h4>
+      <div class="ctx-item">${escapeHtml(d.sourceFile || '')}
+        <button class="tbtn" id="btn-preview" onclick="window.open('${d.sourceFile}','_blank')">👁 Aperçu</button></div></div>` : ''}
   </div>`;
 }
 
@@ -566,13 +570,8 @@ function escalateDoc() {
 }
 
 /* ---------- navigation entre dossiers ---------- */
-function nextDoc() {
-  if (state.docIndex >= state.docs.length - 1) {
-    toast('Fin de file — plus aucun dossier en attente ✔');
-    return;
-  }
-  if (!state.preloaded) toast('⏳ Préchargement en cours…');
-  state.docIndex++;
+function loadDoc(index) {
+  state.docIndex = index;
   state.currentFieldId = null;
   state.editing = null;
   state.expandedAuto = false;
@@ -585,6 +584,15 @@ function nextDoc() {
   renderFields();
   renderContext();
   schedulePreload();
+}
+
+function nextDoc() {
+  if (state.docIndex >= state.docs.length - 1) {
+    toast('Fin de file — plus aucun dossier en attente ✔');
+    return;
+  }
+  if (!state.preloaded) toast('⏳ Préchargement en cours…');
+  loadDoc(state.docIndex + 1);
 }
 
 /* ---------- raccourcis clavier ---------- */
@@ -605,6 +613,7 @@ function onKey(e) {
     return;
   }
   if (helpOpen) return;
+  if ($('#view-process').hidden) return;
 
   if (e.key === 'Enter' && inInput) {
     if (e.target.id === 'search-input') { e.preventDefault(); cycleSearch(); }
