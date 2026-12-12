@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HITL · Validation OCR</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header id="topbar">
+  <div class="brand" title="Interface de validation humaine (Human-in-the-Loop)">▦ <strong>HITL</strong> · Validation OCR</div>
+  <div id="queue-pos" class="queue-pos">Dossier 1/2</div>
+  <div id="doc-title" class="doc-title">—</div>
+  <div id="doc-badges" class="doc-badges"></div>
+  <div class="top-actions">
+    <button id="btn-reclassify" class="tbtn" title="Reclassifier le document">⌗ Reclasser</button>
+    <button id="btn-split" class="tbtn" title="Scinder des pages vers un nouveau dossier">✂ Scinder</button>
+    <button id="btn-merge" class="tbtn" title="Fusionner avec un autre dossier">⧉ Fusionner</button>
+    <button id="btn-complement" class="tbtn" title="Demander un complément au client">✉ Complément</button>
+    <button id="btn-reject" class="tbtn danger" title="Rejeter le dossier avec motif">⊘ Rejeter</button>
+    <button id="btn-escalate" class="tbtn warn" title="Escalader au superviseur (E)">⇪ Escalader</button>
+  </div>
+  <div id="next-chip" class="next-chip" title="Préchargement du document suivant">—</div>
+  <button id="btn-next-doc" class="primary">Suivant <kbd>Alt</kbd>+<kbd>N</kbd></button>
+</header>
+
+<main>
+  <section id="viewer-pane" aria-label="Document source">
+    <div id="viewer-toolbar">
+      <span class="tool-label">🔍</span>
+      <input id="search-input" type="search" placeholder="Rechercher dans le document ( / )" aria-label="Rechercher dans le document">
+      <span id="search-count" class="search-count"></span>
+      <span class="spacer"></span>
+      <button id="btn-zoom" class="tbtn" title="Zoom sur la source du champ courant (Z)">⤢ Zoom source</button>
+      <button id="btn-help" class="tbtn" title="Aide · raccourcis clavier (?)">? Aide</button>
+    </div>
+    <div id="viewer" tabindex="0" aria-label="Pages du document — cliquez sur un texte OCR pour le copier"></div>
+  </section>
+
+  <section id="side" aria-label="Champs extraits et contexte">
+    <nav id="side-tabs" role="tablist">
+      <button id="tab-fields" class="stab active" role="tab" aria-selected="true">Champs <kbd>C</kbd></button>
+      <button id="tab-context" class="stab" role="tab" aria-selected="false">Dossier &amp; contexte <kbd>C</kbd></button>
+    </nav>
+
+    <div id="fields-view" role="tabpanel">
+      <div id="ready-banner" class="ready-banner" hidden>
+        ⚑ Tous les champs sont traités — <strong>dossier prêt</strong>.
+        <kbd>Entrée</kbd> pour envoyer et passer au suivant.
+      </div>
+
+      <section id="sec-errors" class="fsec" hidden>
+        <h3 class="sec-head"><span class="sec-ic ic-error">✖</span> En erreur de règle <span class="sec-count" id="count-errors">0</span></h3>
+        <div class="sec-body" id="body-errors"></div>
+      </section>
+
+      <section id="sec-checks" class="fsec" hidden>
+        <h3 class="sec-head"><span class="sec-ic ic-check">⚠</span> À vérifier — confiance faible <span class="sec-count" id="count-checks">0</span></h3>
+        <div class="sec-body" id="body-checks"></div>
+      </section>
+
+      <section id="sec-auto" class="fsec">
+        <h3 class="sec-head toggle" id="auto-toggle" tabindex="0" role="button" aria-expanded="false">
+          <span class="sec-ic ic-auto">✓</span> Champs fiables — validés automatiquement <span class="sec-count" id="count-auto">0</span>
+          <span class="chev" id="auto-chev">▸</span>
+        </h3>
+        <div class="sec-body" id="body-auto" hidden></div>
+      </section>
+    </div>
+
+    <div id="context-view" role="tabpanel" hidden></div>
+
+    <footer id="side-footer">
+      <button id="btn-validate-all" class="tbtn" title="Valider tous les champs restants (A)">✓✓ Tout valider <kbd>A</kbd></button>
+      <span class="hints">
+        <kbd>Entrée</kbd> valider · <kbd>Tab</kbd> suivant · <kbd>E</kbd> éditer ·
+        <kbd>1</kbd>/<kbd>2</kbd> suggestion · <kbd>Z</kbd> zoom · <kbd>?</kbd> aide
+      </span>
+    </footer>
+  </section>
+</main>
+
+<div id="modal-backdrop" hidden>
+  <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h3 id="modal-title">—</h3>
+    <div id="modal-body"></div>
+    <div class="modal-actions">
+      <button id="modal-cancel" class="tbtn">Annuler <kbd>Échap</kbd></button>
+      <button id="modal-confirm" class="primary">Confirmer</button>
+    </div>
+  </div>
+</div>
+
+<div id="help-overlay" hidden>
+  <div class="help-card">
+    <h3>Raccourcis clavier</h3>
+    <table>
+      <tr><td><kbd>Entrée</kbd></td><td>Valider le champ courant, puis champ suivant (dossier prêt : envoyer)</td></tr>
+      <tr><td><kbd>Tab</kbd> / <kbd>⇧ Tab</kbd></td><td>Champ suivant / précédent (par ordre de risque)</td></tr>
+      <tr><td><kbd>E</kbd></td><td>Éditer la valeur du champ courant</td></tr>
+      <tr><td><kbd>X</kbd></td><td>Rejeter le champ courant</td></tr>
+      <tr><td><kbd>1</kbd> … <kbd>9</kbd></td><td>Appliquer la suggestion alternative n° N</td></tr>
+      <tr><td><kbd>Z</kbd></td><td>Zoom sur la zone source du champ courant</td></tr>
+      <tr><td><kbd>/</kbd> ou <kbd>Ctrl+F</kbd></td><td>Recherche dans le document · <kbd>Entrée</kbd> : résultat suivant</td></tr>
+      <tr><td><kbd>C</kbd></td><td>Basculer Champs / Dossier &amp; contexte</td></tr>
+      <tr><td><kbd>V</kbd></td><td>Déplier / replier les champs validés automatiquement</td></tr>
+      <tr><td><kbd>A</kbd></td><td>Tout valider (les champs restants)</td></tr>
+      <tr><td><kbd>S</kbd></td><td>Escalader le dossier au superviseur</td></tr>
+      <tr><td><kbd>Alt</kbd>+<kbd>N</kbd></td><td>Passer au dossier suivant (préchargé)</td></tr>
+      <tr><td>Clic texte OCR</td><td>Copier le texte source depuis l'OCR</td></tr>
+      <tr><td><kbd>?</kbd></td><td>Afficher / masquer cette aide</td></tr>
+    </table>
+    <button id="help-close" class="primary">Fermer <kbd>Échap</kbd></button>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
