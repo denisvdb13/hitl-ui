@@ -23,13 +23,17 @@ outil d'étiquetage check/edit/approve).
 - Un **type = un cas d'usage** (Facture fournisseur, Déclaration de sinistre, …), créé librement.
 - **Échantillon** : chaque type peut recevoir un document d'exemple (PDF affiché en aperçu,
   image affichée avec zones interactives) :
-  - **⚙ Suggérer les champs à partir de l'échantillon** : le modèle propose les informations
-    à récupérer (simulation), l'analyste accepte/refuse chaque proposition ;
+  - **⚙ Analyser l'échantillon** : les suggestions proviennent **exclusivement du contenu du
+    fichier** — extraction du texte du PDF (pdf.js) puis détection des informations présentes
+    dans le document (« Libellé : valeur », montants, dates, IBAN, e-mail, téléphone,
+    n° de facture/sinistre). Aucun champ hors-document n'est proposé ; sans échantillon,
+    aucune suggestion. Sur image, l'OCR n'est pas disponible dans le prototype : passez
+    par la capture de zones ;
   - **Capture manuelle de zones** (images) : glissez un rectangle sur l'échantillon, nommez
     l'information (libellé + type) — le champ rejoint le schéma avec sa position mémorisée ;
     les zones déjà capturées restent affichées sur le document.
-- **Ajout libre** de champs non détectés, édition des libellés, retrait/rétablissement,
-  re-analyse. Schéma **persisté en localStorage** ; seuls les champs acceptés sont extraits.
+- **Ajout libre** de champs non détectés, édition des libellés, retrait/rétablissement.
+  Schéma **persisté en localStorage** ; seuls les champs acceptés sont extraits.
 
 ## Ingestion des documents (testing)
 

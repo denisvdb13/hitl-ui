@@ -41,9 +41,7 @@ function defaultTypes() {
         { id: 'total_ttc', label: 'Total TTC', type: 'montant', status: 'accepted', source: 'auto' },
         { id: 'sous_total', label: 'Sous-total HT', type: 'montant', status: 'accepted', source: 'auto' },
         { id: 'tva', label: 'TVA 20 %', type: 'montant', status: 'accepted', source: 'auto' },
-        { id: 'iban', label: 'IBAN', type: 'code', status: 'accepted', source: 'auto' },
-        { id: 'reference_commande', label: 'N° de commande', type: 'code', status: 'proposed', source: 'auto' },
-        { id: 'date_echeance', label: "Date d'échéance", type: 'date', status: 'proposed', source: 'auto' }
+        { id: 'iban', label: 'IBAN', type: 'code', status: 'accepted', source: 'auto' }
       ]
     },
     {
@@ -53,8 +51,7 @@ function defaultTypes() {
         { id: 'numero_sinistre', label: 'N° de sinistre', type: 'code', status: 'accepted', source: 'auto' },
         { id: 'date_sinistre', label: 'Date du sinistre', type: 'date', status: 'accepted', source: 'auto' },
         { id: 'nom_assure', label: "Nom de l'assuré", type: 'texte', status: 'accepted', source: 'auto' },
-        { id: 'nature_sinistre', label: 'Nature du sinistre', type: 'texte', status: 'accepted', source: 'auto' },
-        { id: 'montant_reclame', label: 'Montant réclamé', type: 'montant', status: 'proposed', source: 'auto' }
+        { id: 'nature_sinistre', label: 'Nature du sinistre', type: 'texte', status: 'accepted', source: 'auto' }
       ]
     }
   ];
@@ -75,69 +72,145 @@ function getTypeDef(nameOrId) {
 }
 function acceptedFields(t) { return t.fields.filter(f => f.status === 'accepted'); }
 
-/* ---------- génération des suggestions (simulation du modèle) ---------- */
-function candidatePool(typeName) {
-  const n = typeName.toLowerCase();
-  const base = { status: 'proposed', source: 'auto' };
-  const mk = (id, label, type) => ({ id, label, type, ...base });
-  if (/facture|avoir|note de frais/.test(n)) return [
-    mk('fournisseur', 'Fournisseur', 'texte'),
-    mk('numero_facture', 'N° de facture', 'code'),
-    mk('date_facture', 'Date de facture', 'date'),
-    mk('total_ttc', 'Total TTC', 'montant'),
-    mk('sous_total', 'Sous-total HT', 'montant'),
-    mk('tva', 'TVA', 'montant'),
-    mk('iban', 'IBAN', 'code'),
-    mk('reference_commande', 'N° de commande', 'code'),
-    mk('date_echeance', "Date d'échéance", 'date'),
-    mk('adresse_fournisseur', 'Adresse du fournisseur', 'texte')
-  ];
-  if (/sinistre|déclaration|constat|réclamation/.test(n)) return [
-    mk('numero_sinistre', 'N° de sinistre', 'code'),
-    mk('nom_assure', "Nom de l'assuré", 'texte'),
-    mk('numero_police', 'N° de police', 'code'),
-    mk('date_sinistre', 'Date du sinistre', 'date'),
-    mk('nature_sinistre', 'Nature du sinistre', 'texte'),
-    mk('montant_reclame', 'Montant réclamé', 'montant'),
-    mk('description', 'Description des faits', 'texte')
-  ];
-  if (/passeport|identité|carte/.test(n)) return [
-    mk('nom', 'Nom', 'texte'), mk('prenom', 'Prénom', 'texte'),
-    mk('numero_document', 'N° du document', 'code'),
-    mk('date_naissance', 'Date de naissance', 'date'),
-    mk('date_expiration', "Date d'expiration", 'date'),
-    mk('nationalite', 'Nationalité', 'texte')
-  ];
-  if (/attestation|certificat/.test(n)) return [
-    mk('emetteur', 'Émetteur', 'texte'),
-    mk('destinataire', 'Destinataire', 'texte'),
-    mk('date_emission', "Date d'émission", 'date'),
-    mk('objet', 'Objet', 'texte'),
-    mk('reference', 'Référence', 'code')
-  ];
-  return [
-    mk('titre', 'Titre du document', 'texte'),
-    mk('date_document', 'Date du document', 'date'),
-    mk('reference', 'Référence', 'code'),
-    mk('montant', 'Montant', 'montant'),
-    mk('signataire', 'Signataire', 'texte'),
-    mk('adresse', 'Adresse', 'texte'),
-    mk('email', 'E-mail', 'texte'),
-    mk('telephone', 'Téléphone', 'code')
-  ];
+/* ---------- suggestions dérivées du contenu de l'échantillon ---------- */
+const DATE_RE = /\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b/;
+const AMOUNT_RE = /\b\d{1,3}(?:[ \u00a0]\d{3})*(?:[,.]\d{2})?\s?(?:€|EUR\b)|\b\d+[,.]\d{2}\b/;
+const IBAN_RE = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{2,4}){3,8}\b/;
+const EMAIL_RE = /[\w.+-]+@[\w-]+\.[\w.-]+/;
+const PHONE_RE = /(?:\+33|0)\s?[1-9](?:[\s.-]?\d{2}){4}/;
+const CODE_HINT_RE = /(n[o°]|num[ée]ro|r[ée]f|identifiant|contrat|police)/i;
+
+function slugId(label) {
+  return label.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'champ';
 }
 
-function proposeFields(typeDef) {
-  const existing = new Set(typeDef.fields.map(f => f.id));
+function fieldTypeFor(value, label) {
+  if (DATE_RE.test(value)) return 'date';
+  if (AMOUNT_RE.test(value)) return 'montant';
+  if (IBAN_RE.test(value) || EMAIL_RE.test(value) || PHONE_RE.test(value)) return 'code';
+  if (/^\d+([.,]\d+)?$/.test(value.trim())) return 'nombre';
+  if (CODE_HINT_RE.test(label)) return 'code';
+  return 'texte';
+}
+
+function cleanLabel(raw) {
+  let l = raw.replace(/\s+/g, ' ').trim().replace(/[:：]$/, '');
+  if (l.length > 40) l = l.slice(0, 40).trim();
+  return l.charAt(0).toUpperCase() + l.slice(1);
+}
+
+/**
+ * Analyse le texte extrait de l'échantillon et propose uniquement des champs
+ * dont la trace est présente dans le document : paires « Libellé : valeur »,
+ * motifs structurants (IBAN, e-mail, téléphone, n° de facture…). Aucun champ
+ * hors-document n'est proposé.
+ */
+function suggestFromText(text) {
+  const found = new Map();
+  const push = (label, type, example, conf) => {
+    const id = slugId(label);
+    if (!id || found.has(id)) return;
+    for (const k of found.keys()) {
+      if (k.startsWith(id + '_') || id.startsWith(k + '_')) return;
+    }
+    found.set(id, { id, label, type, example, conf, status: 'proposed', source: 'auto' });
+  };
+
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.replace(/\s+/g, ' ').trim();
+    if (!line) continue;
+
+    const pair = line.match(/^(.{2,45}?)\s*[:：]\s*(.{1,80})$/);
+    if (pair && !/^(https?|http)$/i.test(pair[1])) {
+      const label = cleanLabel(pair[1]);
+      const value = pair[2].trim();
+      if (label && value && /[a-zà-ÿ0-9]/i.test(label)) {
+        push(label, fieldTypeFor(value, label), value, 0.8 + (strHash(slugId(label)) % 18) / 100);
+      }
+    }
+
+    const mFact = line.match(/facture\s*n[o°.]?\s*[:#]?\s*([A-Za-z0-9\/.-]{3,})/i);
+    if (mFact) push('N° de facture', 'code', mFact[1], 0.93);
+
+    const mSin = line.match(/sinistre\s*n[o°.]?\s*[:#]?\s*([A-Za-z0-9\/.-]{3,})/i);
+    if (mSin) push('N° de sinistre', 'code', mSin[1], 0.93);
+
+    if (/^sous-?\s*total/i.test(line)) {
+      const m = line.match(AMOUNT_RE);
+      if (m) push('Sous-total', 'montant', m[0], 0.9);
+    } else if (/^total/i.test(line)) {
+      const m = line.match(AMOUNT_RE);
+      if (m) push('Total', 'montant', m[0], 0.9);
+    }
+    if (/\btva\b/i.test(line)) {
+      const m = line.match(AMOUNT_RE);
+      if (m) push('TVA', 'montant', m[0], 0.82);
+    }
+  }
+
+  const mIban = text.match(IBAN_RE);
+  if (mIban) push('IBAN', 'code', mIban[0], 0.95);
+  const mMail = text.match(EMAIL_RE);
+  if (mMail) push('E-mail', 'code', mMail[0], 0.88);
+  const mTel = text.match(PHONE_RE);
+  if (mTel) push('Téléphone', 'code', mTel[0], 0.82);
+
+  return [...found.values()].sort((a, b) => b.conf - a.conf).slice(0, 12);
+}
+
+async function extractPdfText(url) {
+  const pdfjs = window.pdfjsLib;
+  if (!pdfjs) throw new Error('lecteur PDF indisponible (CDN inaccessible)');
+  pdfjs.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const data = await (await fetch(url)).arrayBuffer();
+  const pdf = await pdfjs.getDocument({ data }).promise;
+  let text = '';
+  const pages = Math.min(pdf.numPages, 5);
+  for (let p = 1; p <= pages; p++) {
+    const page = await pdf.getPage(p);
+    const content = await page.getTextContent();
+    let line = '';
+    for (const item of content.items) {
+      line += item.str;
+      if (item.hasEOL) { text += line + '\n'; line = ''; } else { line += ' '; }
+    }
+    if (line.trim()) text += line + '\n';
+  }
+  return text;
+}
+
+async function analyzeSample(t) {
+  if (!t.sample) return;
+  if (t.sample.kind !== 'pdf') {
+    toast('📷 OCR d\'image indisponible dans le prototype — utilisez la capture de zones manuelles');
+    return;
+  }
+  toast('⚙ Analyse de l\'échantillon…');
+  let text;
+  try {
+    text = await extractPdfText(t.sample.url);
+  } catch (err) {
+    toast('⚠ Analyse impossible : ' + err.message);
+    return;
+  }
+  const candidates = suggestFromText(text);
+  if (!candidates.length) {
+    toast('Aucune information exploitable détectée dans l\'échantillon — capturez les zones manuellement');
+    return;
+  }
   let added = 0;
-  for (const c of candidatePool(typeDef.name)) {
-    if (existing.has(c.id)) continue;
-    c.conf = 0.55 + (strHash(typeDef.id + c.id) % 40) / 100;
-    typeDef.fields.push(c);
+  for (const c of candidates) {
+    if (t.fields.some(f => f.id === c.id)) continue;
+    t.fields.push(c);
     added++;
   }
   saveConfig();
-  toast(added ? `⚙ ${added} nouveau(x) champ(s) proposé(s) — à valider` : 'Aucun nouveau champ proposé');
+  renderConfig();
+  toast(added
+    ? `⚙ ${added} champ(s) détecté(s) dans l'échantillon — à valider`
+    : 'Toutes les informations détectées figurent déjà dans le schéma');
 }
 
 /* ---------- ingestion ---------- */
@@ -324,17 +397,21 @@ function renderConfig() {
         <button class="tbtn danger" data-act="refuse" title="Retirer du schéma">✖ Retirer</button>
       </div>`).join('') : '<p class="muted">Aucun champ accepté — l\'extraction de ce type est vide.</p>'}</div>
 
-    <h4><span class="sec-ic ic-check">⚠</span> Suggestions du modèle — à valider <span class="sec-count">${prop.length}</span>
-      <button class="tbtn" id="btn-repropose" title="Relancer la détection sur l'échantillon (simulation)">🔄 Re-analyser l'échantillon</button></h4>
+    <h4><span class="sec-ic ic-check">⚠</span> Suggestions tirées de l\'échantillon — à valider <span class="sec-count">${prop.length}</span>
+      ${t.sample
+        ? '<button class="tbtn" id="btn-repropose" title="Relancer la détection dans l\'échantillon">🔄 Ré-analyser l\'échantillon</button>'
+        : '<span class="f-status-word">chargez un échantillon pour recevoir des suggestions</span>'}</h4>
     <div class="schema-list">${prop.length ? prop.map(f => `
-      <div class="schema-row st-check" data-fid="${f.id}">
-        <span class="st-ic check" title="Proposé par le modèle">⚠</span>
+      <div class="schema-row st-check" data-fid="${f.id}"${f.example ? ` title="Trouvé dans l'échantillon : ${escapeAttr(f.example)}"` : ''}>
+        <span class="st-ic check" title="Détecté dans l'échantillon">⚠</span>
         <span class="f-label-input ro">${escapeHtml(f.label)}</span>
         <span class="f-status-word">${escapeHtml(f.type)}</span>
         <span class="conf ${confBand(f.conf)}">${Math.round(f.conf * 100)}\u00a0%</span>
         <button class="tbtn ok" data-act="accept">✓ Accepter</button>
         <button class="tbtn danger" data-act="refuse">✖ Refuser</button>
-      </div>`).join('') : '<p class="muted">Aucune suggestion en attente — utilisez « Re-analyser l\'échantillon ».</p>'}</div>
+      </div>`).join('') : `<p class="muted">${t.sample
+        ? 'Aucune suggestion en attente — ré-analysez l\'échantillon ou capturez des zones manuellement.'
+        : 'Aucune suggestion : les champs proviendront de l\'analyse de l\'échantillon (PDF) ou de vos captures de zones.'}</p>`}</div>
 
     ${rej.length ? `<h4><span class="sec-ic ic-auto">⊘</span> Refusés <span class="sec-count">${rej.length}</span></h4>
     <div class="schema-list">${rej.map(f => `
@@ -352,9 +429,9 @@ function renderConfig() {
       <button class="tbtn ok" id="btn-add-field">＋ Ajouter au schéma</button>
     </div>
 
-    <p class="muted note">Le schéma accepté est appliqué à l'extraction (simulation) des documents
-    déposés dans <strong>Ingestion</strong>. La détection de champs est simulée : elle représente
-    la sortie du futur modèle d'extraction.</p>
+    <p class="muted note">Les suggestions proviennent exclusivement de l'analyse du fichier échantillon
+    (PDF : extraction du texte ; image : capture manuelle des zones). Le schéma accepté est appliqué
+    à l'extraction (simulation) des documents déposés dans <strong>Ingestion</strong>.</p>
   </div>`;
 }
 
@@ -376,12 +453,12 @@ function sampleSectionHTML(t) {
     <div class="sample-zone">
       <div class="sample-toolbar">
         <strong>📄 Échantillon : ${escapeHtml(t.sample.name)}</strong>
-        <button class="tbtn" id="btn-analyze-sample">⚙ Suggérer les champs à partir de l'échantillon</button>
+        <button class="tbtn" id="btn-analyze-sample">⚙ Analyser l'échantillon</button>
         <button class="tbtn" id="btn-replace-sample">🔄 Remplacer</button>
       </div>
       <embed class="sample-embed" src="${t.sample.url}" type="application/pdf">
-      <p class="muted note">Aperçu PDF en lecture seule — la capture de zone par glisser n'est disponible
-      que pour les images (PNG/JPG/WebP). Les suggestions de champs restent accessibles ci-dessous.</p>
+      <p class="muted note">Aperçu PDF — la capture de zone par glisser n'est disponible
+      que pour les images (PNG/JPG/WebP). L'analyse du texte du PDF alimente les suggestions.</p>
     </div>`;
   }
   const boxes = t.fields.filter(f => f.bbox && f.status !== 'rejected').map(f => `
@@ -393,7 +470,7 @@ function sampleSectionHTML(t) {
   <div class="sample-zone">
     <div class="sample-toolbar">
       <strong>📄 Échantillon : ${escapeHtml(t.sample.name)}</strong>
-      <button class="tbtn" id="btn-analyze-sample">⚙ Suggérer les champs à partir de l'échantillon</button>
+      <button class="tbtn" id="btn-analyze-sample" title="OCR d'image non disponible : utilisez la capture de zones">⚙ Analyser l'échantillon</button>
       <button class="tbtn" id="btn-replace-sample">🔄 Remplacer</button>
     </div>
     <div class="sample-preview" id="sample-preview" aria-label="Échantillon — glissez pour capturer une zone">
@@ -524,7 +601,7 @@ function wireConfigEvents() {
     state.configSel = t.id;
     saveConfig();
     renderConfig();
-    toast('Type créé — nommez-le puis générez les suggestions de champs');
+    toast('Type créé — chargez un échantillon PDF pour générer les suggestions, ou capturez des zones');
   });
 
   $('#type-list').addEventListener('click', (e) => {
@@ -541,7 +618,7 @@ function wireConfigEvents() {
     }
     if (e.target.closest('#btn-analyze-sample')) {
       const t = configState.types.find(x => x.id === state.configSel);
-      if (t) { proposeFields(t); renderConfig(); }
+      if (t) analyzeSample(t);
       return;
     }
     if (e.target.closest('#btn-rect-add')) { addCapturedField(); return; }
@@ -555,7 +632,7 @@ function wireConfigEvents() {
     }
     if (e.target.closest('#btn-repropose')) {
       const t = configState.types.find(x => x.id === state.configSel);
-      if (t) { proposeFields(t); renderConfig(); }
+      if (t) analyzeSample(t);
       return;
     }
     if (e.target.closest('#btn-add-field')) {
