@@ -79,8 +79,11 @@ function buildOrder() {
 /* ---------- rendu : entête ---------- */
 function renderHeader() {
   const d = doc();
+  const fullTitle = `${d.id} — ${d.docName}`;
   $('#queue-pos').textContent = `Dossier ${state.docIndex + 1}/${state.docs.length}`;
-  $('#doc-title').textContent = `${d.id} — ${d.docName}`;
+  const titleEl = $('#doc-title');
+  titleEl.textContent = fullTitle;
+  titleEl.title = fullTitle;
   const badges = [];
   if (d.escalated) badges.push('<span class="badge escalated">⇪ escaladé</span>');
   if (d.docStatus) badges.push(`<span class="badge">${d.docStatus}</span>`);
@@ -101,6 +104,7 @@ function updateNextChip() {
     chip.textContent = `⏳ Préchargement : ${next.id}…`;
     chip.classList.remove('ready');
   }
+  chip.title = chip.textContent + (next ? ` — ${next.docName}` : '');
 }
 
 function schedulePreload() {
