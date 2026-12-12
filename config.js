@@ -101,84 +101,133 @@ function cleanLabel(raw) {
 }
 
 /**
- * Analyse le texte extrait de l'échantillon et propose uniquement des champs
- * dont la trace est présente dans le document : paires « Libellé : valeur »,
- * motifs structurants (IBAN, e-mail, téléphone, n° de facture…). Aucun champ
- * hors-document n'est proposé.
+ * Analyse les lignes de l'échantillon et propose uniquement des champs dont la
+ * trace est présente dans le document : paires « Libellé : valeur », motifs
+ * structurants (IBAN, e-mail, téléphone, n° de facture…). Chaque suggestion
+ * porte la zone (page + bbox en %) de la ligne où elle a été trouvée.
  */
-function suggestFromText(text) {
+function suggestFromText(input) {
+  const lines = Array.isArray(input)
+    ? input
+    : String(input).split('\n').map(t => ({ text: t, page: 0 }));
   const found = new Map();
-  const push = (label, type, example, conf) => {
+  const push = (label, type, example, conf, zone) => {
     const id = slugId(label);
     if (!id || found.has(id)) return;
     for (const k of found.keys()) {
       if (k.startsWith(id + '_') || id.startsWith(k + '_')) return;
     }
-    found.set(id, { id, label, type, example, conf, status: 'proposed', source: 'auto' });
+    const c = { id, label, type, example, conf, status: 'proposed', source: 'auto' };
+    if (zone) { c.zone = zone; c.page = zone.page; c.bbox = zone.bbox; }
+    found.set(id, c);
   };
 
-  for (const rawLine of text.split('\n')) {
-    const line = rawLine.replace(/\s+/g, ' ').trim();
-    if (!line) continue;
+  for (const line of lines) {
+    const text = String(line.text || '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    const page = line.page || 0;
+    const z = line.bbox ? { page, bbox: line.bbox } : null;
 
-    const pair = line.match(/^(.{2,45}?)\s*[:：]\s*(.{1,80})$/);
+    const pair = text.match(/^(.{2,45}?)\s*[:：]\s*(.{1,80})$/);
     if (pair && !/^(https?|http)$/i.test(pair[1])) {
       const label = cleanLabel(pair[1]);
       const value = pair[2].trim();
       if (label && value && /[a-zà-ÿ0-9]/i.test(label)) {
-        push(label, fieldTypeFor(value, label), value, 0.8 + (strHash(slugId(label)) % 18) / 100);
+        push(label, fieldTypeFor(value, label), value, 0.8 + (strHash(slugId(label)) % 18) / 100, z);
       }
     }
 
-    const mFact = line.match(/facture\s*n[o°.]?\s*[:#]?\s*([A-Za-z0-9\/.-]{3,})/i);
-    if (mFact) push('N° de facture', 'code', mFact[1], 0.93);
+    const mFact = text.match(/facture\s*n[o°.]?\s*[:#]?\s*([A-Za-z0-9\/.-]{3,})/i);
+    if (mFact) push('N° de facture', 'code', mFact[1], 0.93, z);
 
-    const mSin = line.match(/sinistre\s*n[o°.]?\s*[:#]?\s*([A-Za-z0-9\/.-]{3,})/i);
-    if (mSin) push('N° de sinistre', 'code', mSin[1], 0.93);
+    const mSin = text.match(/sinistre\s*n[o°.]?\s*[:#]?\s*([A-Za-z0-9\/.-]{3,})/i);
+    if (mSin) push('N° de sinistre', 'code', mSin[1], 0.93, z);
 
-    if (/^sous-?\s*total/i.test(line)) {
-      const m = line.match(AMOUNT_RE);
-      if (m) push('Sous-total', 'montant', m[0], 0.9);
-    } else if (/^total/i.test(line)) {
-      const m = line.match(AMOUNT_RE);
-      if (m) push('Total', 'montant', m[0], 0.9);
+    if (/^sous-?\s*total/i.test(text)) {
+      const m = text.match(AMOUNT_RE);
+      if (m) push('Sous-total', 'montant', m[0], 0.9, z);
+    } else if (/^total/i.test(text)) {
+      const m = text.match(AMOUNT_RE);
+      if (m) push('Total', 'montant', m[0], 0.9, z);
     }
-    if (/\btva\b/i.test(line)) {
-      const m = line.match(AMOUNT_RE);
-      if (m) push('TVA', 'montant', m[0], 0.82);
+    if (/\btva\b/i.test(text)) {
+      const m = text.match(AMOUNT_RE);
+      if (m) push('TVA', 'montant', m[0], 0.82, z);
+    }
+    if (!IBAN_RE.test(text)) {
+      const mTel = text.match(PHONE_RE);
+      if (mTel) push('Téléphone', 'code', mTel[0], 0.82, z);
     }
   }
 
-  const mIban = text.match(IBAN_RE);
-  if (mIban) push('IBAN', 'code', mIban[0], 0.95);
-  const mMail = text.match(EMAIL_RE);
-  if (mMail) push('E-mail', 'code', mMail[0], 0.88);
-  const mTel = text.match(PHONE_RE);
-  if (mTel) push('Téléphone', 'code', mTel[0], 0.82);
+  const zoneOf = (needle) => {
+    const l = lines.find(l => String(l.text || '').replace(/\s+/g, ' ').includes(needle));
+    return l && l.bbox ? { page: l.page || 0, bbox: l.bbox } : null;
+  };
+  const mIban = lines.map(l => String(l.text || '')).join('\n').match(IBAN_RE);
+  if (mIban) push('IBAN', 'code', mIban[0], 0.95, zoneOf(mIban[0]));
+  const allText = lines.map(l => String(l.text || '')).join('\n');
+  const mMail = allText.match(EMAIL_RE);
+  if (mMail) push('E-mail', 'code', mMail[0], 0.88, zoneOf(mMail[0]));
 
   return [...found.values()].sort((a, b) => b.conf - a.conf).slice(0, 12);
 }
 
-async function extractPdfText(url) {
+/**
+ * Extrait du PDF, pour chaque page (5 max) : les lignes de texte avec leur
+ * bounding box (en % de la page) et une image de la page (canvas) pour
+ * l'aperçu et la superposition des zones.
+ */
+async function parsePdfSample(url) {
   const pdfjs = window.pdfjsLib;
   if (!pdfjs) throw new Error('lecteur PDF indisponible (CDN inaccessible)');
   pdfjs.GlobalWorkerOptions.workerSrc =
     'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   const data = await (await fetch(url)).arrayBuffer();
   const pdf = await pdfjs.getDocument({ data }).promise;
-  let text = '';
+  const lines = [];
+  const pageImages = [];
   const pages = Math.min(pdf.numPages, 5);
+  const r1 = v => Math.round(v * 10) / 10;
   for (let p = 1; p <= pages; p++) {
     const page = await pdf.getPage(p);
+    const vp = page.getViewport({ scale: 1 });
     const content = await page.getTextContent();
-    let line = '';
-    for (const item of content.items) {
-      line += item.str;
-      if (item.hasEOL) { text += line + '\n'; line = ''; } else { line += ' '; }
+    const items = content.items.filter(it => it.str && it.str.trim()).map(it => ({
+      str: it.str,
+      x: it.transform[4] / vp.width * 100,
+      yTop: (vp.height - (it.transform[5] + it.height)) / vp.height * 100,
+      w: it.width / vp.width * 100,
+      h: it.height / vp.height * 100,
+      yc: (vp.height - (it.transform[5] + it.height / 2)) / vp.height * 100
+    }));
+    items.sort((a, b) => a.yc - b.yc || a.x - b.x);
+    let cur = null;
+    const flush = () => {
+      if (!cur || !cur.items.length) return;
+      const x = Math.min(...cur.items.map(i => i.x));
+      const y = Math.min(...cur.items.map(i => i.yTop));
+      const r = Math.max(...cur.items.map(i => i.x + i.w));
+      const b = Math.max(...cur.items.map(i => i.yTop + i.h));
+      const txt = cur.items.map(i => i.str).join(' ').replace(/\s+/g, ' ').trim();
+      if (txt) lines.push({ text: txt, page: p - 1, bbox: [r1(x), r1(y), r1(r - x), r1(b - y)] });
+    };
+    for (const it of items) {
+      if (cur && Math.abs(it.yc - cur.yc) < 0.6) {
+        cur.items.push(it);
+        cur.yc = (cur.yc + it.yc) / 2;
+      } else { flush(); cur = { yc: it.yc, items: [it] }; }
     }
-    if (line.trim()) text += line + '\n';
+    flush();
+    const scale = Math.min(2, 1000 / vp.width);
+    const vp2 = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(vp2.width);
+    canvas.height = Math.round(vp2.height);
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp2 }).promise;
+    pageImages.push(canvas.toDataURL('image/jpeg', 0.82));
   }
-  return text;
+  return { lines, pageImages };
 }
 
 async function analyzeSample(t) {
@@ -187,15 +236,21 @@ async function analyzeSample(t) {
     toast('📷 OCR d\'image indisponible dans le prototype — utilisez la capture de zones manuelles');
     return;
   }
-  toast('⚙ Analyse de l\'échantillon…');
-  let text;
-  try {
-    text = await extractPdfText(t.sample.url);
-  } catch (err) {
-    toast('⚠ Analyse impossible : ' + err.message);
-    return;
+  if (!t.sample.lines) {
+    toast('⚙ Préparation de l\'échantillon…');
+    try {
+      const parsed = await parsePdfSample(t.sample.url);
+      t.sample.pageImages = parsed.pageImages;
+      t.sample.lines = parsed.lines;
+      t.sample.ready = true;
+      saveConfig();
+      renderConfig();
+    } catch (err) {
+      toast('⚠ Analyse impossible : ' + err.message);
+      return;
+    }
   }
-  const candidates = suggestFromText(text);
+  const candidates = suggestFromText(t.sample.lines);
   if (!candidates.length) {
     toast('Aucune information exploitable détectée dans l\'échantillon — capturez les zones manuellement');
     return;
@@ -209,7 +264,7 @@ async function analyzeSample(t) {
   saveConfig();
   renderConfig();
   toast(added
-    ? `⚙ ${added} champ(s) détecté(s) dans l'échantillon — à valider`
+    ? `⚙ ${added} champ(s) détecté(s) — cliquez 🎯 pour voir la zone dans le document`
     : 'Toutes les informations détectées figurent déjà dans le schéma');
 }
 
@@ -393,6 +448,7 @@ function renderConfig() {
         <span class="st-ic auto" title="Validé par l'analyste">✓</span>
         <input class="f-label-input" data-edit="label" value="${escapeAttr(f.label)}" aria-label="Libellé">
         <select data-edit="type" aria-label="Type de champ">${typeOpts(f.type)}</select>
+        ${f.bbox ? `<button class="tbtn" data-loc="${f.id}" title="Voir la zone dans l'échantillon">🎯</button>` : ''}
         <span class="f-status-word">${f.source === 'manual' ? 'manuel' : 'auto'}</span>
         <button class="tbtn danger" data-act="refuse" title="Retirer du schéma">✖ Retirer</button>
       </div>`).join('') : '<p class="muted">Aucun champ accepté — l\'extraction de ce type est vide.</p>'}</div>
@@ -402,9 +458,11 @@ function renderConfig() {
         ? '<button class="tbtn" id="btn-repropose" title="Relancer la détection dans l\'échantillon">🔄 Ré-analyser l\'échantillon</button>'
         : '<span class="f-status-word">chargez un échantillon pour recevoir des suggestions</span>'}</h4>
     <div class="schema-list">${prop.length ? prop.map(f => `
-      <div class="schema-row st-check" data-fid="${f.id}"${f.example ? ` title="Trouvé dans l'échantillon : ${escapeAttr(f.example)}"` : ''}>
+      <div class="schema-row st-check" data-fid="${f.id}">
         <span class="st-ic check" title="Détecté dans l'échantillon">⚠</span>
         <span class="f-label-input ro">${escapeHtml(f.label)}</span>
+        ${f.bbox ? `<button class="tbtn" data-loc="${f.id}" title="Voir la zone dans l'échantillon">🎯</button>` : ''}
+        ${f.example ? `<span class="ex-chip" title="Donnée qui serait extraite du document">👁 ${escapeHtml(f.example)}</span>` : ''}
         <span class="f-status-word">${escapeHtml(f.type)}</span>
         <span class="conf ${confBand(f.conf)}">${Math.round(f.conf * 100)}\u00a0%</span>
         <button class="tbtn ok" data-act="accept">✓ Accepter</button>
@@ -430,7 +488,7 @@ function renderConfig() {
     </div>
 
     <p class="muted note">Les suggestions proviennent exclusivement de l'analyse du fichier échantillon
-    (PDF : extraction du texte ; image : capture manuelle des zones). Le schéma accepté est appliqué
+    (PDF : texte + zones ; image : capture manuelle). Le schéma accepté est appliqué
     à l'extraction (simulation) des documents déposés dans <strong>Ingestion</strong>.</p>
   </div>`;
 }
@@ -448,38 +506,36 @@ function sampleSectionHTML(t) {
       <button class="tbtn" id="btn-load-sample">📄 Charger un échantillon…</button>
     </div>`;
   }
-  if (t.sample.kind !== 'image') {
-    return `
-    <div class="sample-zone">
-      <div class="sample-toolbar">
-        <strong>📄 Échantillon : ${escapeHtml(t.sample.name)}</strong>
-        <button class="tbtn" id="btn-analyze-sample">⚙ Analyser l'échantillon</button>
-        <button class="tbtn" id="btn-replace-sample">🔄 Remplacer</button>
-      </div>
-      <embed class="sample-embed" src="${t.sample.url}" type="application/pdf">
-      <p class="muted note">Aperçu PDF — la capture de zone par glisser n'est disponible
-      que pour les images (PNG/JPG/WebP). L'analyse du texte du PDF alimente les suggestions.</p>
-    </div>`;
-  }
-  const boxes = t.fields.filter(f => f.bbox && f.status !== 'rejected').map(f => `
-    <div class="sample-box" style="left:${f.bbox[0]}%;top:${f.bbox[1]}%;width:${f.bbox[2]}%;height:${f.bbox[3]}%"
-         title="${escapeAttr(f.label)} (source : ${f.source === 'manual' ? 'capture manuelle' : 'modèle'})">
-      <span class="sb-tag">${f.source === 'manual' ? '✎' : '✓'} ${escapeHtml(f.label)}</span>
-    </div>`).join('');
+  const pages = t.sample.kind === 'image'
+    ? [{ src: t.sample.url, page: 0 }]
+    : (t.sample.pageImages || []).map((src, i) => ({ src, page: i }));
+  const ready = t.sample.kind === 'image' || t.sample.ready;
+  const pagesHTML = !ready
+    ? '<p class="muted">⚙ Rendu des pages du PDF…</p>'
+    : pages.map(p => {
+        const boxes = t.fields.filter(f => f.bbox && (f.page || 0) === p.page && f.status !== 'rejected').map(f => `
+          <div class="sample-box${f.id === sampleSel ? ' hl' : ''}" data-fid="${f.id}"
+               style="left:${f.bbox[0]}%;top:${f.bbox[1]}%;width:${f.bbox[2]}%;height:${f.bbox[3]}%"
+               title="${escapeAttr(f.label)} (source : ${f.source === 'manual' ? 'capture manuelle' : 'modèle'})">
+            <span class="sb-tag">${f.source === 'manual' ? '✎' : '✓'} ${escapeHtml(f.label)}</span>
+          </div>`).join('');
+        return `
+        <div class="sample-page" data-page="${p.page}">
+          <img src="${p.src}" alt="Page ${p.page + 1} de l'échantillon">
+          <div class="sample-boxes">${boxes}</div>
+          <div class="draw-rect" hidden></div>
+        </div>`;
+      }).join('');
   return `
   <div class="sample-zone">
     <div class="sample-toolbar">
       <strong>📄 Échantillon : ${escapeHtml(t.sample.name)}</strong>
-      <button class="tbtn" id="btn-analyze-sample" title="OCR d'image non disponible : utilisez la capture de zones">⚙ Analyser l'échantillon</button>
+      <button class="tbtn" id="btn-analyze-sample"${t.sample.kind === 'image' ? ' title="OCR d\'image non disponible : utilisez la capture de zones"' : ''}>⚙ Analyser l'échantillon</button>
       <button class="tbtn" id="btn-replace-sample">🔄 Remplacer</button>
     </div>
-    <div class="sample-preview" id="sample-preview" aria-label="Échantillon — glissez pour capturer une zone">
-      <img id="sample-img" src="${t.sample.url}" alt="Document d'exemple">
-      <div class="sample-boxes">${boxes}</div>
-      <div class="draw-rect" id="draw-rect" hidden></div>
-    </div>
-    <p class="muted note">🖱 Glissez sur l'image pour capturer une nouvelle information : une zone se dessine,
-    nommez le champ et il rejoint le schéma. Les zones déjà capturées sont encadrées.</p>
+    <div class="sample-preview" id="sample-preview" aria-label="Échantillon — glissez pour capturer une zone">${pagesHTML}</div>
+    <p class="muted note">🖱 Glissez sur une page pour capturer une nouvelle information.
+    Survolez une suggestion ou cliquez 🎯 pour localiser sa zone et voir la donnée extraite.</p>
     <div id="rect-capture" class="rect-capture" hidden>
       <strong>＋ Nouvelle information capturée</strong>
       <input id="rect-label" placeholder="Libellé (ex. N° de contrat)" aria-label="Libellé du champ capturé">
@@ -504,34 +560,93 @@ function fieldAction(fid, act) {
   renderConfig();
 }
 
-/* ---------- échantillon : chargement + capture de zones ---------- */
+/* ---------- échantillon : chargement, zones, mise en évidence ---------- */
 let drawing = null;
 let pendingRect = null;
+let sampleSel = null;
+let samplePinned = false;
 
-function loadSample(t, file) {
+async function loadSample(t, file) {
   const isImage = /\.(png|jpe?g|webp)$/i.test(file.name);
   t.sample = {
     name: file.name,
     kind: isImage ? 'image' : 'pdf',
-    url: URL.createObjectURL(file)
+    url: URL.createObjectURL(file),
+    ready: isImage
   };
+  sampleSel = null;
+  samplePinned = false;
   saveConfig();
   renderConfig();
-  toast(isImage
-    ? '📄 Échantillon chargé — glissez sur l\'image pour capturer des informations'
-    : '📄 Échantillon PDF chargé — suggestions disponibles (capture de zone : images uniquement)');
+  if (isImage) {
+    toast('📄 Échantillon chargé — glissez sur l\'image pour capturer des informations');
+    return;
+  }
+  toast('⚙ Préparation de l\'échantillon PDF…');
+  try {
+    const parsed = await parsePdfSample(t.sample.url);
+    t.sample.pageImages = parsed.pageImages;
+    t.sample.lines = parsed.lines;
+    t.sample.ready = true;
+    saveConfig();
+    renderConfig();
+    await analyzeSample(t);
+  } catch (err) {
+    t.sample.ready = false;
+    toast('⚠ Échantillon PDF illisible : ' + err.message);
+  }
+}
+
+function currentSampleField(fid) {
+  const t = configState.types.find(x => x.id === state.configSel);
+  return t && t.fields.find(f => f.id === fid);
+}
+
+/**
+ * Met en évidence la zone d'un champ dans l'aperçu de l'échantillon et
+ * affiche la donnée qui y serait extraite (exemple trouvé dans le document).
+ */
+function highlightSample(fid, scroll) {
+  sampleSel = fid;
+  $$('#sample-preview .sample-box').forEach(b => {
+    const on = b.dataset.fid === fid;
+    b.classList.toggle('hl', on);
+    const pop = b.querySelector('.sb-pop');
+    if (pop) pop.remove();
+    if (on) {
+      const f = currentSampleField(fid);
+      if (f && f.example) {
+        const el = document.createElement('span');
+        el.className = 'sb-pop';
+        el.textContent = '👁 ' + f.example;
+        b.appendChild(el);
+      }
+    }
+  });
+  if (fid && scroll) {
+    const box = $(`#sample-preview .sample-box[data-fid="${fid}"]`);
+    if (box) {
+      box.closest('.sample-page').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } else {
+      const f = currentSampleField(fid);
+      toast(f && f.example
+        ? `👁 Donnée extraite : « ${f.example} » — zone non localisée dans l'aperçu`
+        : 'Zone non localisée dans l\'échantillon');
+    }
+  }
 }
 
 function editorPointerDown(e) {
   if (e.button !== 0) return;
-  const prev = e.target.closest('#sample-preview');
-  const img = prev && prev.querySelector('#sample-img');
+  const pg = e.target.closest('.sample-page');
+  const img = pg && pg.querySelector('img');
   if (!img) return;
   const r = img.getBoundingClientRect();
   drawing = {
     x0: Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100)),
     y0: Math.min(100, Math.max(0, ((e.clientY - r.top) / r.height) * 100)),
-    rect: $('#draw-rect')
+    page: +pg.dataset.page,
+    rect: pg.querySelector('.draw-rect')
   };
   drawing.rect.hidden = false;
   drawing.rect.style.left = drawing.x0 + '%';
@@ -543,7 +658,8 @@ function editorPointerDown(e) {
 
 function editorPointerMove(e) {
   if (!drawing) return;
-  const r = drawing.rect.parentElement.querySelector('#sample-img').getBoundingClientRect();
+  const img = drawing.rect.parentElement.querySelector('img');
+  const r = img.getBoundingClientRect();
   const x1 = Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100));
   const y1 = Math.min(100, Math.max(0, ((e.clientY - r.top) / r.height) * 100));
   drawing.rect.style.left = Math.min(drawing.x0, x1) + '%';
@@ -555,11 +671,15 @@ function editorPointerMove(e) {
 function editorPointerUp() {
   if (!drawing) return;
   const rect = drawing.rect;
+  const page = drawing.page;
   const x = parseFloat(rect.style.left), y = parseFloat(rect.style.top);
   const w = parseFloat(rect.style.width), h = parseFloat(rect.style.height);
   drawing = null;
   if (w < 2 || h < 2) { rect.hidden = true; return; }
-  pendingRect = [x, y, w, h];
+  pendingRect = {
+    page,
+    bbox: [x, y, w, h].map(v => Math.round(v * 10) / 10)
+  };
   const cap = $('#rect-capture');
   if (cap) {
     cap.hidden = false;
@@ -572,18 +692,19 @@ function addCapturedField() {
   const t = configState.types.find(x => x.id === state.configSel);
   const label = $('#rect-label') ? $('#rect-label').value.trim() : '';
   if (!t || !pendingRect || !label) { toast('Saisissez un libellé pour la zone capturée'); return; }
-  const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'champ';
+  const base = slugId(label);
   let id = base, k = 2;
   while (t.fields.some(f => f.id === id)) id = base + '_' + k++;
   t.fields.push({
     id, label, type: $('#rect-type').value,
     status: 'accepted', source: 'manual',
-    bbox: pendingRect.map(v => Math.round(v * 10) / 10)
+    page: pendingRect.page,
+    bbox: pendingRect.bbox
   });
   pendingRect = null;
   saveConfig();
   renderConfig();
-  toast(`✎ « ${label} » capturé sur l'échantillon et ajouté au schéma`);
+  toast(`✎ « ${label} » capturé sur l'échantillon (page ${t.fields[t.fields.length - 1].page + 1}) et ajouté au schéma`);
 }
 
 /* ---------- événements ---------- */
@@ -612,6 +733,23 @@ function wireConfigEvents() {
   $('#type-editor').addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]');
     if (act) { fieldAction(act.closest('.schema-row').dataset.fid, act.dataset.act); return; }
+    const loc = e.target.closest('[data-loc]');
+    if (loc) {
+      if (samplePinned && sampleSel === loc.dataset.loc) {
+        samplePinned = false;
+        highlightSample(null, false);
+      } else {
+        samplePinned = true;
+        highlightSample(loc.dataset.loc, true);
+      }
+      return;
+    }
+    const prow = e.target.closest('.schema-row.st-check');
+    if (prow && prow.dataset.fid && !e.target.closest('button')) {
+      samplePinned = true;
+      highlightSample(prow.dataset.fid, true);
+      return;
+    }
     if (e.target.closest('#btn-load-sample') || e.target.closest('#btn-replace-sample')) {
       $('#sample-input').click();
       return;
@@ -626,8 +764,7 @@ function wireConfigEvents() {
       pendingRect = null;
       const cap = $('#rect-capture');
       if (cap) cap.hidden = true;
-      const dr = $('#draw-rect');
-      if (dr) dr.hidden = true;
+      $$('#sample-preview .draw-rect').forEach(dr => { dr.hidden = true; });
       return;
     }
     if (e.target.closest('#btn-repropose')) {
@@ -652,6 +789,17 @@ function wireConfigEvents() {
   $('#type-editor').addEventListener('pointerdown', editorPointerDown);
   document.addEventListener('pointermove', editorPointerMove);
   document.addEventListener('pointerup', editorPointerUp);
+
+  $('#type-editor').addEventListener('mouseover', (e) => {
+    if (samplePinned) return;
+    const prow = e.target.closest('.schema-row.st-check');
+    if (prow && prow.dataset.fid) highlightSample(prow.dataset.fid, false);
+  });
+  $('#type-editor').addEventListener('mouseout', (e) => {
+    if (samplePinned) return;
+    const prow = e.target.closest('.schema-row.st-check');
+    if (prow && prow.dataset.fid) highlightSample(null, false);
+  });
 
   $('#type-editor').addEventListener('change', (e) => {
     const t = configState.types.find(x => x.id === state.configSel);

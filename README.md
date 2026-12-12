@@ -21,17 +21,20 @@ outil d'étiquetage check/edit/approve).
 ## Configuration des types de documents
 
 - Un **type = un cas d'usage** (Facture fournisseur, Déclaration de sinistre, …), créé librement.
-- **Échantillon** : chaque type peut recevoir un document d'exemple (PDF affiché en aperçu,
-  image affichée avec zones interactives) :
-  - **⚙ Analyser l'échantillon** : les suggestions proviennent **exclusivement du contenu du
-    fichier** — extraction du texte du PDF (pdf.js) puis détection des informations présentes
+- **Échantillon** : chaque type peut recevoir un document d'exemple (PDF rendu page à page,
+  image affichée telle quelle) :
+  - **⚙ Analyser l'échantillon** (automatique au chargement d'un PDF) : les suggestions
+    proviennent **exclusivement du contenu du fichier** — extraction du texte avec les
+    **coordonnées de chaque ligne** (pdf.js) puis détection des informations présentes
     dans le document (« Libellé : valeur », montants, dates, IBAN, e-mail, téléphone,
-    n° de facture/sinistre). Aucun champ hors-document n'est proposé ; sans échantillon,
-    aucune suggestion. Sur image, l'OCR n'est pas disponible dans le prototype : passez
-    par la capture de zones ;
-  - **Capture manuelle de zones** (images) : glissez un rectangle sur l'échantillon, nommez
-    l'information (libellé + type) — le champ rejoint le schéma avec sa position mémorisée ;
-    les zones déjà capturées restent affichées sur le document.
+    n° de facture/sinistre). Aucun champ hors-document n'est proposé ;
+  - **Localisation dans le document** : survolez une suggestion ou cliquez 🎯 — sa zone
+    est surlignée sur l'aperçu (défilement jusqu'à la bonne page) et une étiquette affiche
+    **la donnée qui y serait extraite** (ex. « 👁 FA-2024-1187 »). Un chip 👁 dans la ligne
+    de suggestion montre la valeur même sans zone localisée ;
+  - **Capture manuelle de zones** (images **et** pages PDF) : glissez un rectangle sur la page,
+    nommez l'information (libellé + type) — le champ rejoint le schéma avec sa page et sa
+    position mémorisées ; les zones déjà capturées restent affichées.
 - **Ajout libre** de champs non détectés, édition des libellés, retrait/rétablissement.
   Schéma **persisté en localStorage** ; seuls les champs acceptés sont extraits.
 
