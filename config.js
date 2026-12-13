@@ -257,7 +257,14 @@ async function analyzeSample(t) {
   }
   let added = 0;
   for (const c of candidates) {
-    if (t.fields.some(f => f.id === c.id)) continue;
+    const existing = t.fields.find(f => f.id === c.id);
+    if (existing) {
+      if (existing.status === 'accepted') {
+        if (c.example) existing.example = c.example;
+        if (c.bbox) { existing.bbox = c.bbox; existing.page = c.page; }
+      }
+      continue;
+    }
     t.fields.push(c);
     added++;
   }
@@ -576,8 +583,12 @@ async function loadSample(t, file) {
   };
   sampleSel = null;
   samplePinned = false;
+  const before = t.fields.length;
+  t.fields = t.fields.filter(f => f.status === 'accepted');
+  const stale = before - t.fields.length;
   saveConfig();
   renderConfig();
+  if (stale > 0) toast(`🧹 ${stale} suggestion(s) de l'ancien échantillon écartée(s)`);
   if (isImage) {
     toast('📄 Échantillon chargé — glissez sur l\'image pour capturer des informations');
     return;
